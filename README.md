@@ -8,9 +8,13 @@ AI Instagram-posting automation, built with AI coding assistance as the
 assignment allows.
 
 > **Honest status:** Everything in this repo runs end-to-end **today in local
-> demo mode** with no accounts or keys. Firebase, Razorpay, FCM, EmailJS,
-> TextBee and Instagram integrations are coded with clean plug-in points and
-> activate when Bharath adds his own free-tier credentials (steps below).
+> demo mode** with no accounts or keys. On 24 Dec 2026 Bharath created the
+> free Firebase project `califnco-aquaflow` (Spark plan: Email/Password Auth
+> enabled, Firestore in asia-south1 production mode, Web app + FCM VAPID key
+> registered) and a Razorpay **test** key; those values live only in the
+> git-ignored `app/.env.local` (and later in Vercel env vars), never in this
+> repo. EmailJS, TextBee and Instagram integrations are coded with clean
+> plug-in points and activate when their credentials are added (steps below).
 > Nothing has been deployed, submitted, or posted yet, and no credentials
 > were invented.
 
