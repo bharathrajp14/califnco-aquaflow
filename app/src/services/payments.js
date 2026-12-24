@@ -2,7 +2,7 @@
  * Razorpay checkout.
  *
  * Real test mode: set VITE_RAZORPAY_KEY_ID=rzp_test_... in .env.local and the
- * official Razorpay Checkout.js opens (pay with test card 4111 1111 1111 1111,
+ * official Razorpay Checkout.js opens (pay with test card 5267 3181 8797 5449 (Razorpay domestic test Mastercard; 4111 fails as international),
  * any future expiry, any CVV). The key SECRET must never be in frontend code;
  * order creation + signature verification belong on a backend/Cloud Function.
  *

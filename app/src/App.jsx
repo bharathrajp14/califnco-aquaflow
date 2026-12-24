@@ -660,7 +660,7 @@ function Checkout({ user, items, subtotal, paying, onBack, onPlaceOrder }) {
           </button>
           <p className="muted small">
             {razorpayConfigured
-              ? 'Razorpay Test Mode: pay with test card 4111 1111 1111 1111, any future expiry, any CVV.'
+              ? 'Razorpay Test Mode: pay with test card 5267 3181 8797 5449 (Razorpay domestic test Mastercard; 4111 fails as international), any future expiry, any CVV.'
               : 'No Razorpay key configured — this is a simulated demo payment. Add VITE_RAZORPAY_KEY_ID=rzp_test_… for real test checkout.'}
           </p>
           <button type="button" onClick={onBack}>Back to cart</button>

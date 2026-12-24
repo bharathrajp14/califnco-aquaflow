@@ -169,7 +169,7 @@ in the app promotes them automatically.
 2. Settings → API Keys → Generate Test Key → copy the `rzp_test_…` Key ID.
 3. Put it in `app/.env.local` as `VITE_RAZORPAY_KEY_ID` and restart.
 4. Checkout now opens real Razorpay; pay with test card
-   `4111 1111 1111 1111`, any future expiry, any CVV.
+   `5267 3181 8797 5449 (Razorpay domestic test Mastercard; 4111 fails as international)`, any future expiry, any CVV.
    (Key *secret* never goes in frontend code; production order creation +
    signature verification need a small backend/Cloud Function.)
 
@@ -204,7 +204,7 @@ Rehearse once first. Do not cut/speed up the sync segment. Hold ~5s per view.
 |---|---|
 | 0:00–0:15 | Overview: phone app + admin panel (Vercel) + Firestore console side by side. Say your name and what you built. |
 | 0:15–0:40 | Customer login → scroll catalog (54 products) → search/filter → open a purifier → zoom image → toggle dark mode. |
-| 0:40–1:05 | Add to cart → checkout → pick address on OpenStreetMap → apply WELCOME100 → Razorpay test payment (4111…) → success screen with order ID. |
+| 0:40–1:05 | Add to cart → checkout → pick address on OpenStreetMap → apply WELCOME100 → Razorpay test payment (domestic test card 5267…) → success screen with order ID. |
 | 1:05–1:25 | **Sync proof:** switch to admin panel (already logged in, second tab/device) — same order already there via Firestore `onSnapshot`, no refresh. Switch to Firestore console → `orders` collection — same order ID document. Hold 5s each. |
 | 1:25–1:40 | Notifications centre: push/email/SMS entries for the order. Admin changes order status → notification appears live in the customer's centre (Firestore `notifications`). |
 | 1:40–2:05 | Dealer: admin approves a pending dealer application → dealer logs in with the password they set when applying → wholesale prices → bulk add 50 filters → bulk order → dealer order history. |
