@@ -1,0 +1,68 @@
+rules_version = '2';
+// AquaFlow Firestore security rules.
+// Roles are stored on users/{uid}.role = 'Customer' | 'Dealer' | 'Admin'
+// (set by admin / Cloud Function on signup + dealer approval).
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function role() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role;
+    }
+    function isAdmin() { return signedIn() && role() == 'Admin'; }
+    function isOwner(uid) { return signedIn() && request.auth.uid == uid; }
+
+    // Public catalog, admin-managed
+    match /products/{productId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+
+    // User profiles: owner reads/writes own doc (role field admin-only),
+    // admin reads all.
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow create: if isOwner(uid)
+        && request.resource.data.role == 'Customer';
+      allow update: if isAdmin()
+        || (isOwner(uid)
+            && request.resource.data.role == resource.data.role);
+      allow delete: if isAdmin();
+    }
+
+    // Orders: customers/dealers create + read their own; admin manages all.
+    match /orders/{orderId} {
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == 'Placed';
+      allow read: if isAdmin()
+        || (signedIn() && resource.data.userId == request.auth.uid);
+      allow update: if isAdmin();
+      allow delete: if false;
+    }
+
+    // Service bookings: same pattern as orders.
+    match /serviceBookings/{bookingId} {
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid;
+      allow read: if isAdmin()
+        || (signedIn() && resource.data.userId == request.auth.uid);
+      allow update: if isAdmin();
+      allow delete: if false;
+    }
+
+    // Dealer applications: anyone signed in may apply; only admin decides.
+    match /dealerApplications/{appId} {
+      allow create: if signedIn()
+        && request.resource.data.status == 'Pending';
+      allow read, update, delete: if isAdmin();
+    }
+
+    // Notifications: written by backend/admin; user reads own.
+    match /notifications/{notifId} {
+      allow read: if isAdmin()
+        || (signedIn() && resource.data.userId == request.auth.uid);
+      allow create, update, delete: if isAdmin();
+    }
+  }
+}
