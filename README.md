@@ -220,8 +220,8 @@ broken live claim.
 ## 8. Submission checklist
 
 - [x] Firebase project created, rules published, `.env.local` filled (§4)
-- [ ] Demo Dealer/Admin roles promoted once in Firestore console (§4)
-- [ ] Razorpay test key added, test payment verified on live URL (§5)
+- [x] Demo Dealer/Admin roles promoted in Firestore console (§4, done 25 Dec)
+- [x] Razorpay test key added; rehearsal order ORD-MY1WRTS363 verified live in Admin + Firestore (§5)
 - [x] Deployed on Vercel: https://califnco-aquaflow.vercel.app (§6)
 - [ ] Android APK built/installed, or PWA installed on phone (§6)
 - [ ] Instagram Business account + Meta token; one real scheduled post live
