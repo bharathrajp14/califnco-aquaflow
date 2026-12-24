@@ -7,14 +7,24 @@ An e-commerce water-purifier app (Customer + Dealer + Admin) plus a daily
 AI Instagram-posting automation, built with AI coding assistance as the
 assignment allows.
 
-> **Honest status:** Everything in this repo runs end-to-end **today in local
-> demo mode** with no accounts or keys. On 24 Dec 2026 Bharath created the
-> free Firebase project `califnco-aquaflow` (Spark plan: Email/Password Auth
-> enabled, Firestore in asia-south1 production mode, Web app + FCM VAPID key
-> registered) and a Razorpay **test** key; those values live only in the
-> git-ignored `app/.env.local` (and later in Vercel env vars), never in this
-> repo. EmailJS, TextBee and Instagram integrations are coded with clean
-> plug-in points and activate when their credentials are added (steps below).
+> **Honest status:** With no keys the repo runs end-to-end in local demo
+> mode. With the `VITE_FIREBASE_*` env vars set (live Vercel deployment),
+> the app uses **real Firebase Auth + Firestore**: logins are Firebase
+> Email/Password accounts, orders/service bookings/dealer applications are
+> Firestore documents, and admin/customer views sync live via `onSnapshot`
+> with the same order ID in app, admin panel and Firestore console.
+> On 24 Dec 2026 Bharath created the free Firebase project
+> `califnco-aquaflow` (Spark plan: Email/Password Auth enabled, Firestore
+> in asia-south1 production mode with role-based rules published, Web app
+> + FCM VAPID key registered) and a Razorpay **test** key; those values
+> live only in the git-ignored `app/.env.local` and Vercel env vars, never
+> in this repo. One-time manual step remains: the demo Dealer/Admin
+> accounts are created as role `Customer` on first login (rules block
+> self-promotion) and must be promoted once in the Firestore console —
+> see §4. Email/SMS delivery is still simulated (logged in the
+> notifications centre); FCM push token registration is wired (Profile →
+> Enable push notifications) but sending needs the Firebase console or a
+> backend. Instagram automation activates when its tokens are added.
 > Deployed live on Vercel (Hobby) on 24 Dec 2026:
 > https://califnco-aquaflow.vercel.app — customer, dealer and admin all run
 > from this URL. Nothing has been submitted or posted yet, and no
@@ -44,8 +54,15 @@ installable PWA (manifest + service worker).
 | Admin | `admin@demo.in` | `admin123` |
 
 New dealers can also apply from the login screen; the application appears in
-Admin → Dealers for approve/reject. Approving creates a dealer login
-(`<their email>` / `dealer123`).
+Admin → Dealers for approve/reject. In demo mode approving creates a dealer
+login (`<their email>` / `dealer123`). In Firebase mode the applicant sets
+their own password when applying (a Firebase Auth account is created), and
+admin approval promotes their `users/{uid}` doc to role Dealer, so their
+next login gets wholesale pricing.
+
+In Firebase mode the three demo accounts above are auto-registered on
+first login. Customer works immediately; Dealer/Admin need the one-time
+console role promotion in §4 (the app shows a setup banner until then).
 
 ## 2. What's implemented
 
@@ -62,14 +79,19 @@ booking, profile with referral code, dark mode, notifications centre.
 bulk cart quantities, own order history.
 
 **Admin Panel:** live order management (status changes notify the customer),
-dealer approve/reject, service desk, stats. Orders placed in customer/dealer
-view appear in admin **without refresh** — open two tabs (customer in one,
-admin in the other), place an order, and watch it arrive. In production this
-same flow is Firestore `onSnapshot`.
+dealer approve/reject, service desk, stats, and a button to seed the
+54-product catalog into the Firestore `products` collection. Orders placed
+in customer/dealer view appear in admin **without refresh** — in Firebase
+mode via Firestore `onSnapshot` (same order document ID in the console);
+in demo mode via the cross-tab local store.
 
-**Notifications:** every order/service/status event writes Push (FCM),
-Email (EmailJS) and SMS (TextBee) entries to the notifications centre —
-labelled *simulated* in demo mode, real when providers are connected.
+**Notifications:** order/service events write Push (FCM), Email (EmailJS)
+and SMS (TextBee) entries to the notifications centre. In Firebase mode,
+admin order-status updates are real Firestore `notifications` docs that
+appear live in the customer's centre, and Profile → *Enable push
+notifications* registers a real FCM token on `users/{uid}` (sending a push
+still needs the Firebase console campaign or a backend). Email/SMS
+delivery remains simulated until EmailJS/TextBee are connected.
 
 **Automation:** see `automation/README.md` — n8n workflow JSON + local
 Python script that generates today's AI-style post (caption + hashtags +
@@ -86,9 +108,10 @@ app/
     App.jsx                  UI: login, catalog, cart, checkout, orders,
                              service, admin, notifications, profile
     data/products.js         54-product catalog (generated, see scripts/)
-    services/store.js        Data layer: demo store w/ cross-tab live sync;
-                             swap for Firestore without touching UI
-    services/firebase.js     Firebase Auth/Firestore/FCM adapter (env-gated)
+    services/store.js        Demo data layer: local store w/ cross-tab sync
+    services/cloud.js        Live data layer: Firebase Auth + Firestore
+                             onSnapshot (active when env vars are set)
+    services/firebase.js     Firebase init + FCM push token (env-gated)
     services/payments.js     Razorpay Checkout (env-gated) + demo fallback
     services/notifications.js Push/Email/SMS fan-out (simulated in demo)
   scripts/generate_images.py Catalog + matching SVG product visuals generator
@@ -108,23 +131,37 @@ label match each product name (regenerate with `npm run images`). For
 photographic images, upload real/AI product photos to Cloudinary/ImgBB and
 replace the `image` URLs in `products.js` — no code change needed.
 
-## 4. Go live with Firebase (free Spark plan) — Bharath's account
+## 4. Firebase live mode (free Spark plan) — Bharath's account
 
-1. console.firebase.google.com → Create project (e.g. `aquaflow-califnco`).
-2. Build → Authentication → enable **Email/Password**.
-3. Build → Firestore Database → Create (production mode, asia-south1).
-4. Firestore → Rules → paste `firebase/firestore.rules` → Publish.
-5. Project settings → Your apps → Web app → copy the config into
-   `app/.env.local` (template: `app/.env.example`).
-6. Cloud Messaging → Web Push certificates → generate key pair → put the
-   public VAPID key in `VITE_FIREBASE_VAPID_KEY`.
-7. In `src/services/store.js`, replace the localStorage functions with
-   Firestore `collection`/`onSnapshot` calls (collections: `users`,
-   `orders`, `serviceBookings`, `dealerApplications`, `notifications`;
-   document shapes already match the demo store). `services/firebase.js`
-   already initialises Auth/Firestore/FCM when env vars exist.
-8. Seed `products` collection from `src/data/products.js` if you want the
-   catalog in Firestore for the recording's side-by-side view.
+Already done 24 Dec 2026 for project `califnco-aquaflow`: Email/Password
+Auth enabled, Firestore created (production mode, asia-south1), role-based
+rules from `firebase/firestore.rules` published, Web app config + FCM
+VAPID key in `app/.env.local` / Vercel env vars. When those env vars are
+present the app automatically uses Firebase Auth + Firestore
+(`src/services/cloud.js`); without them it falls back to demo mode.
+
+**One-time demo-role promotion (required before recording):** the rules
+only let a user self-create `users/{uid}` with role `Customer`, so nobody
+can self-promote to Admin. Therefore:
+1. Open the live app and login once as `dealer@demo.in` / `dealer123`,
+   logout, then login once as `admin@demo.in` / `admin123`, logout.
+   (This creates both Firebase Auth accounts + their user docs; the app
+   shows a yellow setup banner because the role is still Customer.)
+2. console.firebase.google.com → project `califnco-aquaflow` → Build →
+   Firestore Database → Data → `users` collection.
+3. Open the doc whose `email` is `admin@demo.in` → edit field `role`:
+   `Customer` → `Admin` → Update.
+4. Open the doc whose `email` is `dealer@demo.in` → edit `role` →
+   `Dealer` (its `dealerStatus` is already `Approved`) → Update.
+5. Login again in the app: Admin sees the Admin Panel and all orders;
+   Dealer sees wholesale prices. Customer (`customer@demo.in`) needs no
+   promotion.
+6. Optional, for the recording's Firestore side-by-side: login as Admin →
+   Admin Panel → **Seed catalog to Firestore** to fill the `products`
+   collection with all 54 products.
+
+New dealer applicants do **not** need this console step — admin approval
+in the app promotes them automatically.
 
 ## 5. Razorpay Test Mode — Bharath's account
 
@@ -168,20 +205,23 @@ Rehearse once first. Do not cut/speed up the sync segment. Hold ~5s per view.
 | 0:00–0:15 | Overview: phone app + admin panel (Vercel) + Firestore console side by side. Say your name and what you built. |
 | 0:15–0:40 | Customer login → scroll catalog (54 products) → search/filter → open a purifier → zoom image → toggle dark mode. |
 | 0:40–1:05 | Add to cart → checkout → pick address on OpenStreetMap → apply WELCOME100 → Razorpay test payment (4111…) → success screen with order ID. |
-| 1:05–1:25 | **Sync proof:** switch to admin panel — same order already there, no refresh. Switch to Firestore — same order ID document. Hold 5s each. |
-| 1:25–1:40 | Notifications centre: push/email/SMS entries for the order. Admin changes order status → customer notification appears. |
-| 1:40–2:05 | Dealer: admin approves a pending dealer → dealer login → wholesale prices → bulk add 50 filters → bulk order → dealer order history. |
+| 1:05–1:25 | **Sync proof:** switch to admin panel (already logged in, second tab/device) — same order already there via Firestore `onSnapshot`, no refresh. Switch to Firestore console → `orders` collection — same order ID document. Hold 5s each. |
+| 1:25–1:40 | Notifications centre: push/email/SMS entries for the order. Admin changes order status → notification appears live in the customer's centre (Firestore `notifications`). |
+| 1:40–2:05 | Dealer: admin approves a pending dealer application → dealer logs in with the password they set when applying → wholesale prices → bulk add 50 filters → bulk order → dealer order history. |
 | 2:05–2:20 | Service booking as customer → appears in admin service desk → admin assigns/completes. |
 | 2:20–2:40 | Automation: n8n workflow with schedule trigger + past scheduled execution → the Instagram post (AI image + caption/hashtags). Mention WhatsApp Status if done. |
 
-If Firebase/Vercel/Instagram are not yet connected, record the same flow in
-demo mode (two tabs for sync) and state clearly in the submission what is
-demo vs live — honesty scores better than a broken live claim.
+Before recording, do the one-time demo-role promotion (§4) and one full
+rehearsal order on the live URL. If Instagram automation is not yet
+connected, show the n8n workflow + generated sample post and state clearly
+in the submission what is demo vs live — honesty scores better than a
+broken live claim.
 
 ## 8. Submission checklist
 
-- [ ] Firebase project created, rules published, `.env.local` filled (§4)
-- [ ] Razorpay test key added, test payment verified (§5)
+- [x] Firebase project created, rules published, `.env.local` filled (§4)
+- [ ] Demo Dealer/Admin roles promoted once in Firestore console (§4)
+- [ ] Razorpay test key added, test payment verified on live URL (§5)
 - [x] Deployed on Vercel: https://califnco-aquaflow.vercel.app (§6)
 - [ ] Android APK built/installed, or PWA installed on phone (§6)
 - [ ] Instagram Business account + Meta token; one real scheduled post live
@@ -198,11 +238,11 @@ demo vs live — honesty scores better than a broken live claim.
 | Feature | In this repo now | Needs Bharath's account/key |
 |---|---|---|
 | Catalog/cart/checkout/orders/service/admin/dealer | ✅ Working | — |
-| Live order sync customer → admin | ✅ Working (shared store, cross-tab) | Firestore for cross-device |
-| Auth roles | ✅ Demo accounts | Firebase Auth |
-| Razorpay | ✅ Code + demo payment | `rzp_test_` key for real test checkout |
+| Live order sync customer → admin | ✅ Firestore `onSnapshot` in live mode; cross-tab store in demo mode | — |
+| Auth roles | ✅ Firebase Auth + role docs in live mode; demo accounts offline | One-time console promotion for demo Dealer/Admin (§4) |
+| Razorpay | ✅ Real Test Mode checkout when key set; demo payment otherwise | — |
 | Maps/address | ✅ OpenStreetMap live embed | — |
-| Push/email/SMS | ✅ Logged in notifications centre (simulated) | FCM / EmailJS / TextBee keys |
+| Push/email/SMS | ✅ FCM token registration + Firestore notifications; email/SMS logged as simulated | Backend/console to send push; EmailJS / TextBee keys |
 | Daily Instagram automation | ✅ Script + n8n workflow + sample post | Meta token, IG Business account, AI keys |
 | WhatsApp Status (bonus) | 📄 Documented (WAHA) | Secondary number + QR scan |
 | Vercel deployment | ✅ Live: https://califnco-aquaflow.vercel.app | — |

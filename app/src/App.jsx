@@ -1,18 +1,36 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { PRODUCTS, CATEGORIES } from './data/products.js';
 import { loadDb, saveDb, subscribeDb, newId } from './services/store.js';
-import { notify } from './services/notifications.js';
+import { notify, makeNotifications } from './services/notifications.js';
 import { payWithRazorpay, razorpayConfigured } from './services/payments.js';
-import { firebaseConfigured } from './services/firebase.js';
+import { firebaseConfigured, requestPushToken, watchForegroundPush } from './services/firebase.js';
+import {
+  cloudMode, cloudLogin, cloudLogout, watchAuth, watchData,
+  cloudPlaceOrder, cloudBookService, cloudSetServiceStatus,
+  cloudSetOrderStatus, cloudApplyDealer, cloudDecideDealer,
+  cloudSeedProducts, cloudSavePushToken,
+} from './services/cloud.js';
+
+const EMPTY_DB = { users: [], orders: [], serviceBookings: [], dealerApplications: [], notifications: [] };
 
 const inr = (n) => '₹' + Math.round(n).toLocaleString('en-IN');
 const priceFor = (p, user) => (user?.role === 'Dealer' ? p.wholesalePrice : p.price);
 const bulkDiscount = (qty) => (qty >= 50 ? 0.10 : qty >= 20 ? 0.05 : 0);
 
 export default function App() {
-  const [db, setDb] = useState(loadDb);
+  const [db, setDb] = useState(() => (cloudMode ? EMPTY_DB : loadDb()));
   const [user, setUser] = useState(() => {
+    if (cloudMode) return null; // Firebase Auth restores the session
     try { return JSON.parse(sessionStorage.getItem('aquaflow-user')); } catch { return null; }
+  });
+  const [authReady, setAuthReady] = useState(!cloudMode);
+  // Notifications created by this device (customer-side events cannot be
+  // written to Firestore under the rules — only Admin writes there).
+  const [localNotifs, setLocalNotifs] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('aquaflow-local-notifs')) || []; } catch { return []; }
+  });
+  const [readIds, setReadIds] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('aquaflow-read-notifs')) || []; } catch { return []; }
   });
   const [view, setView] = useState('catalog');
   const [dark, setDark] = useState(() => localStorage.getItem('aquaflow-dark') === '1');
@@ -29,7 +47,32 @@ export default function App() {
   const [paying, setPaying] = useState(false);
   const toastTimer = useRef(null);
 
-  useEffect(() => subscribeDb(setDb), []);
+  // Demo mode: cross-tab local store. Cloud mode: Firestore onSnapshot.
+  useEffect(() => (cloudMode ? undefined : subscribeDb(setDb)), []);
+  useEffect(() => {
+    if (!cloudMode) return undefined;
+    return watchAuth((profile) => {
+      setAuthReady(true);
+      setUser(profile);
+      if (profile) setView((v) => (v === 'catalog' && profile.role === 'Admin' ? 'admin' : v));
+    });
+  }, []);
+  useEffect(() => {
+    if (!cloudMode || !user) return undefined;
+    return watchData(
+      user,
+      (partial) => setDb((prev) => ({ ...prev, ...partial })),
+      (err) => showToast(`Firestore: ${err.message}`),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.id, user?.role]);
+  useEffect(() => {
+    if (!cloudMode) return undefined;
+    return watchForegroundPush(({ title, body }) => showToast(`${title} — ${body}`));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => { localStorage.setItem('aquaflow-local-notifs', JSON.stringify(localNotifs)); }, [localNotifs]);
+  useEffect(() => { localStorage.setItem('aquaflow-read-notifs', JSON.stringify(readIds)); }, [readIds]);
   useEffect(() => { localStorage.setItem('aquaflow-cart', JSON.stringify(cart)); }, [cart]);
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
@@ -37,6 +80,8 @@ export default function App() {
   }, [dark]);
 
   const updateDb = (next) => { setDb(next); saveDb(next); };
+  const addLocalNotifications = (event) =>
+    setLocalNotifs((prev) => [...makeNotifications(event), ...prev].slice(0, 60));
   const showToast = (msg) => {
     setToast(msg);
     clearTimeout(toastTimer.current);
@@ -66,18 +111,94 @@ export default function App() {
 
   const login = (u) => {
     setUser(u);
-    sessionStorage.setItem('aquaflow-user', JSON.stringify(u));
+    if (!cloudMode) sessionStorage.setItem('aquaflow-user', JSON.stringify(u));
     setView(u.role === 'Admin' ? 'admin' : 'catalog');
     showToast(`Welcome, ${u.name} (${u.role})`);
   };
-  const logout = () => { setUser(null); sessionStorage.removeItem('aquaflow-user'); setView('catalog'); };
+  const logout = async () => {
+    if (cloudMode) await cloudLogout().catch(() => {});
+    setUser(null);
+    setDb(cloudMode ? EMPTY_DB : db);
+    sessionStorage.removeItem('aquaflow-user');
+    setView('catalog');
+  };
 
+  // ---- actions: Firestore in cloud mode, local store in demo mode ----
+  const placeOrder = async (order, notifyEvent) => {
+    if (cloudMode) {
+      await cloudPlaceOrder(order);
+      addLocalNotifications(notifyEvent);
+    } else {
+      updateDb(notify({ ...db, orders: [order, ...db.orders] }, notifyEvent));
+    }
+  };
+  const bookService = async (booking, notifyEvent) => {
+    if (cloudMode) {
+      await cloudBookService(booking);
+      addLocalNotifications(notifyEvent);
+    } else {
+      updateDb(notify({ ...db, serviceBookings: [booking, ...db.serviceBookings] }, notifyEvent));
+    }
+  };
+  const setServiceStatus = async (id, status) => {
+    if (cloudMode) await cloudSetServiceStatus(id, status);
+    else updateDb({ ...db, serviceBookings: db.serviceBookings.map((b) => (b.id === id ? { ...b, status } : b)) });
+  };
+  const setOrderStatus = async (order, status) => {
+    if (cloudMode) {
+      await cloudSetOrderStatus(order, status);
+    } else {
+      updateDb(notify(
+        { ...db, orders: db.orders.map((o) => (o.id === order.id ? { ...o, status } : o)) },
+        { to: order.customerName, title: `Order ${order.id} ${status}`, body: `Your AquaFlow order status is now ${status}.` },
+      ));
+    }
+    showToast(`${order.id} → ${status}`);
+  };
+  const decideDealer = async (application, status) => {
+    if (cloudMode) {
+      await cloudDecideDealer(application, status);
+      showToast(status === 'Approved'
+        ? `Approved ${application.shopName} — they can now login as Dealer`
+        : `${application.shopName} ${status.toLowerCase()}`);
+      return;
+    }
+    let users = db.users;
+    if (status === 'Approved' && !users.some((u) => u.email === application.email)) {
+      users = [...users, {
+        id: newId('u-dealer'), name: application.shopName, email: application.email, password: 'dealer123',
+        role: 'Dealer', phone: application.phone, referral: 'DEALER50', dealerStatus: 'Approved',
+      }];
+      showToast(`Approved ${application.shopName} — login ${application.email} / dealer123`);
+    } else {
+      showToast(`${application.shopName} ${status.toLowerCase()}`);
+    }
+    updateDb({
+      ...db, users,
+      dealerApplications: db.dealerApplications.map((d) => (d.id === application.id ? { ...d, status } : d)),
+    });
+  };
+
+  if (!authReady) {
+    return <div className="login-wrap"><section className="card login-card"><h1>💧 AquaFlow</h1><p className="muted">Connecting to Firebase…</p></section></div>;
+  }
   if (!user) {
-    return <LoginScreen db={db} updateDb={updateDb} onLogin={login} dark={dark} setDark={setDark} showToast={showToast} toast={toast} />;
+    return (
+      <LoginScreen
+        db={db} updateDb={updateDb} onLogin={login} dark={dark} setDark={setDark}
+        showToast={showToast} toast={toast}
+      />
+    );
   }
 
   const myOrders = db.orders.filter((o) => user.role === 'Admin' || o.userId === user.id);
-  const unread = db.notifications.filter((n) => !n.read).length;
+  const allNotifications = [...localNotifs, ...db.notifications]
+    .filter((n, i, arr) => arr.findIndex((x) => x.id === n.id) === i)
+    .map((n) => ({ ...n, read: n.read || readIds.includes(n.id) }))
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+  const unread = allNotifications.filter((n) => !n.read).length;
+  const needsRoleSetup = cloudMode && user.intendedRole
+    && user.intendedRole !== 'Customer' && user.role === 'Customer';
 
   return (
     <div className="app">
@@ -106,11 +227,19 @@ export default function App() {
       </header>
 
       <div className="mode-banner">
-        {firebaseConfigured
-          ? 'Firebase configured — see README to switch the data layer from demo store to Firestore.'
+        {cloudMode
+          ? 'Live mode: Firebase Auth + Firestore sync (orders appear in Admin and Firestore with the same ID, no refresh).'
           : 'Demo mode: live sync, payments and notifications are simulated locally. Add Firebase/Razorpay keys in .env.local to go live (README).'}
         {razorpayConfigured ? ' Razorpay Test Mode key detected.' : ''}
       </div>
+      {needsRoleSetup && (
+        <div className="mode-banner">
+          ⚠️ One-time setup: this {user.intendedRole} demo account was created in Firebase
+          with role Customer (security rules block self-promotion). In Firebase Console →
+          Firestore → users → the doc with email {user.email} → edit role to
+          “{user.intendedRole}”, then logout and login again. See README §4.
+        </div>
+      )}
 
       <main className="main">
         {view === 'catalog' && (
@@ -144,12 +273,10 @@ export default function App() {
                   address: form.address, lat: form.lat, lng: form.lng,
                   createdAt: new Date().toISOString(),
                 };
-                let next = { ...db, orders: [order, ...db.orders] };
-                next = notify(next, {
+                await placeOrder(order, {
                   to: user.email, title: `Order ${order.id} confirmed`,
                   body: `${inr(total)} · ${order.items.length} item(s) · Delivery to ${form.address}`,
                 });
-                updateDb(next);
                 setCart({});
                 setLastOrder(order);
                 setView('success');
@@ -165,7 +292,7 @@ export default function App() {
             <h2>Order placed successfully</h2>
             <p><strong>Order ID:</strong> {lastOrder.id}</p>
             <p><strong>Total:</strong> {inr(lastOrder.total)} · <strong>Payment:</strong> {lastOrder.payment}</p>
-            <p>This order is already visible in the Admin Panel and notifications centre — no refresh needed.</p>
+            <p>This order is already visible in the Admin Panel{cloudMode ? ' and in Firestore (orders collection, same ID)' : ''} and notifications centre — no refresh needed.</p>
             <div className="row">
               <button className="primary" onClick={() => setView('orders')}>View order history</button>
               {user.role === 'Admin' && <button onClick={() => setView('admin')}>Open Admin Panel</button>}
@@ -175,16 +302,21 @@ export default function App() {
         )}
         {view === 'orders' && <Orders orders={myOrders} user={user} />}
         {view === 'service' && (
-          <ServiceDesk user={user} db={db} updateDb={updateDb} showToast={showToast} admin={false} />
+          <ServiceDesk user={user} db={db} onBook={bookService} onSetStatus={setServiceStatus} showToast={showToast} admin={false} />
         )}
         {view === 'admin' && user.role === 'Admin' && (
-          <AdminPanel db={db} updateDb={updateDb} showToast={showToast} />
+          <AdminPanel
+            db={db} showToast={showToast} onSetOrderStatus={setOrderStatus}
+            onDecideDealer={decideDealer} onSetServiceStatus={setServiceStatus} onBook={bookService}
+          />
         )}
         {view === 'notifications' && (
           <section>
             <h2>Notifications centre</h2>
-            <p className="muted">Push (FCM), email (EmailJS) and SMS (TextBee) events. In demo mode they are logged here as simulated; connect the providers for real delivery.</p>
-            {db.notifications.map((n) => (
+            <p className="muted">Push (FCM), email (EmailJS) and SMS (TextBee) events. {cloudMode
+              ? 'Admin order-status updates arrive here live from Firestore; your own order/service events are logged on this device. Email/SMS delivery is simulated until EmailJS/TextBee are connected.'
+              : 'In demo mode they are logged here as simulated; connect the providers for real delivery.'}</p>
+            {allNotifications.map((n) => (
               <article key={n.id} className={`card notif ${n.read ? '' : 'unread'}`}>
                 <div><span className="chip">{n.channel}</span> <span className="muted">{new Date(n.createdAt).toLocaleString('en-IN')}</span></div>
                 <strong>{n.title}</strong>
@@ -192,7 +324,7 @@ export default function App() {
                 <small className="muted">To: {n.to}</small>
               </article>
             ))}
-            <button onClick={() => updateDb({ ...db, notifications: db.notifications.map((n) => ({ ...n, read: true })) })}>
+            <button onClick={() => setReadIds(allNotifications.map((n) => n.id))}>
               Mark all read
             </button>
           </section>
@@ -209,6 +341,19 @@ export default function App() {
               <code className="referral">{user.referral}</code>
               <button onClick={() => { navigator.clipboard?.writeText(user.referral); showToast('Referral code copied'); }}>Copy code</button>
             </div>
+            {cloudMode && (
+              <>
+                <h3>Push notifications (FCM)</h3>
+                <button onClick={async () => {
+                  try {
+                    const token = await requestPushToken();
+                    if (!token) return showToast('Push permission not granted or not supported here');
+                    await cloudSavePushToken(user.id, token);
+                    showToast('Push enabled — FCM token saved to your Firestore profile');
+                  } catch (err) { showToast(`Push setup failed: ${err.message}`); }
+                }}>Enable push notifications</button>
+              </>
+            )}
             <h3>Appearance</h3>
             <button onClick={() => setDark(!dark)}>{dark ? 'Switch to light mode' : 'Switch to dark mode'}</button>
           </section>
@@ -265,10 +410,21 @@ function LoginScreen({ db, updateDb, onLogin, dark, setDark, showToast, toast })
   const [email, setEmail] = useState('customer@demo.in');
   const [password, setPassword] = useState('demo123');
   const [mode, setMode] = useState('login');
+  const [busy, setBusy] = useState(false);
   const [dealerForm, setDealerForm] = useState({ shopName: '', owner: '', email: '', phone: '', city: '' });
+  const [dealerPassword, setDealerPassword] = useState('dealer123');
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
+    if (cloudMode) {
+      setBusy(true);
+      try {
+        onLogin(await cloudLogin(email, password));
+      } catch (err) {
+        showToast(err.message || 'Login failed');
+      } finally { setBusy(false); }
+      return;
+    }
     const u = db.users.find((x) => x.email.toLowerCase() === email.trim().toLowerCase() && x.password === password);
     if (!u) return showToast('Invalid email or password — use a demo account below');
     if (u.role === 'Dealer' && u.dealerStatus !== 'Approved') {
@@ -277,8 +433,19 @@ function LoginScreen({ db, updateDb, onLogin, dark, setDark, showToast, toast })
     onLogin(u);
   };
 
-  const applyDealer = (e) => {
+  const applyDealer = async (e) => {
     e.preventDefault();
+    if (cloudMode) {
+      setBusy(true);
+      try {
+        await cloudApplyDealer(dealerForm, dealerPassword);
+        showToast('Dealer application submitted to Firestore — admin can approve it in the Admin Panel');
+        setMode('login');
+      } catch (err) {
+        showToast(err.message || 'Application failed');
+      } finally { setBusy(false); }
+      return;
+    }
     const application = {
       id: newId('DLR-APP'), ...dealerForm, status: 'Pending', createdAt: new Date().toISOString(),
     };
@@ -297,7 +464,8 @@ function LoginScreen({ db, updateDb, onLogin, dark, setDark, showToast, toast })
           <form onSubmit={submit} className="form">
             <label>Email<input value={email} onChange={(e) => setEmail(e.target.value)} required /></label>
             <label>Password<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required /></label>
-            <button className="primary big" type="submit">Login</button>
+            <button className="primary big" type="submit" disabled={busy}>{busy ? 'Logging in…' : 'Login'}</button>
+            {cloudMode && <p className="muted small">Firebase Auth login. Demo accounts are created automatically on first use.</p>}
           </form>
         ) : (
           <form onSubmit={applyDealer} className="form">
@@ -308,7 +476,13 @@ function LoginScreen({ db, updateDb, onLogin, dark, setDark, showToast, toast })
                   onChange={(e) => setDealerForm({ ...dealerForm, [f]: e.target.value })} />
               </label>
             ))}
-            <button className="primary big" type="submit">Submit dealer application</button>
+            {cloudMode && (
+              <label>Password for your dealer login
+                <input type="password" value={dealerPassword} required minLength="6"
+                  onChange={(e) => setDealerPassword(e.target.value)} />
+              </label>
+            )}
+            <button className="primary big" type="submit" disabled={busy}>{busy ? 'Submitting…' : 'Submit dealer application'}</button>
             <button type="button" onClick={() => setMode('login')}>Back to login</button>
           </form>
         )}
@@ -533,30 +707,30 @@ function Orders({ orders, user }) {
   );
 }
 
-function ServiceDesk({ user, db, updateDb, showToast, admin }) {
+function ServiceDesk({ user, db, onBook, onSetStatus, showToast, admin }) {
   const [form, setForm] = useState({
     product: PRODUCTS[0].name, issue: 'Annual service', date: new Date().toISOString().slice(0, 10), slot: '10 AM – 12 PM',
   });
   const bookings = admin ? db.serviceBookings : db.serviceBookings.filter((b) => b.userId === user.id);
 
-  const book = (e) => {
+  const book = async (e) => {
     e.preventDefault();
     const booking = {
       id: newId('SRV'), userId: user.id, customerName: user.name, ...form,
       status: 'Scheduled', createdAt: new Date().toISOString(),
     };
-    let next = { ...db, serviceBookings: [booking, ...db.serviceBookings] };
-    next = notify(next, {
-      to: user.email, title: `Service booked ${booking.id}`,
-      body: `${form.product} · ${form.issue} · ${form.date} ${form.slot}`,
-    });
-    updateDb(next);
-    showToast(`Service booked: ${booking.id}`);
+    try {
+      await onBook(booking, {
+        to: user.email, title: `Service booked ${booking.id}`,
+        body: `${form.product} · ${form.issue} · ${form.date} ${form.slot}`,
+      });
+      showToast(`Service booked: ${booking.id}`);
+    } catch (err) { showToast(err.message || 'Booking failed'); }
   };
 
-  const setStatus = (id, status) => updateDb({
-    ...db, serviceBookings: db.serviceBookings.map((b) => (b.id === id ? { ...b, status } : b)),
-  });
+  const setStatus = async (id, status) => {
+    try { await onSetStatus(id, status); } catch (err) { showToast(err.message || 'Update failed'); }
+  };
 
   return (
     <section>
@@ -604,37 +778,17 @@ function ServiceDesk({ user, db, updateDb, showToast, admin }) {
   );
 }
 
-function AdminPanel({ db, updateDb, showToast }) {
+function AdminPanel({ db, showToast, onSetOrderStatus, onDecideDealer, onSetServiceStatus, onBook }) {
   const [tab, setTab] = useState('orders');
+  const [seeding, setSeeding] = useState(false);
   const revenue = db.orders.reduce((s, o) => s + o.total, 0);
   const pendingDealers = db.dealerApplications.filter((d) => d.status === 'Pending').length;
 
-  const setOrderStatus = (id, status) => {
-    let next = { ...db, orders: db.orders.map((o) => (o.id === id ? { ...o, status } : o)) };
-    const order = db.orders.find((o) => o.id === id);
-    next = notify(next, {
-      to: order?.customerName || 'customer', title: `Order ${id} ${status}`,
-      body: `Your AquaFlow order status is now ${status}.`,
-    });
-    updateDb(next);
-    showToast(`${id} → ${status}`);
+  const setOrderStatus = async (order, status) => {
+    try { await onSetOrderStatus(order, status); } catch (err) { showToast(err.message || 'Update failed'); }
   };
-
-  const decideDealer = (app, status) => {
-    let users = db.users;
-    if (status === 'Approved' && !users.some((u) => u.email === app.email)) {
-      users = [...users, {
-        id: newId('u-dealer'), name: app.shopName, email: app.email, password: 'dealer123',
-        role: 'Dealer', phone: app.phone, referral: 'DEALER50', dealerStatus: 'Approved',
-      }];
-      showToast(`Approved ${app.shopName} — login ${app.email} / dealer123`);
-    } else {
-      showToast(`${app.shopName} ${status.toLowerCase()}`);
-    }
-    updateDb({
-      ...db, users,
-      dealerApplications: db.dealerApplications.map((d) => (d.id === app.id ? { ...d, status } : d)),
-    });
+  const decideDealer = async (app, status) => {
+    try { await onDecideDealer(app, status); } catch (err) { showToast(err.message || 'Update failed'); }
   };
 
   return (
@@ -642,7 +796,7 @@ function AdminPanel({ db, updateDb, showToast }) {
       <h2>Admin Panel</h2>
       <div className="stats">
         <div className="card stat"><strong>{db.orders.length}</strong><span>Orders</span></div>
-        <div className="card stat"><strong>{inr(revenue)}</strong><span>Revenue (demo)</span></div>
+        <div className="card stat"><strong>{inr(revenue)}</strong><span>Revenue{cloudMode ? '' : ' (demo)'}</span></div>
         <div className="card stat"><strong>{pendingDealers}</strong><span>Pending dealers</span></div>
         <div className="card stat"><strong>{db.serviceBookings.length}</strong><span>Service bookings</span></div>
         <div className="card stat"><strong>{PRODUCTS.length}</strong><span>Products</span></div>
@@ -657,7 +811,7 @@ function AdminPanel({ db, updateDb, showToast }) {
         <article key={o.id} className="card">
           <div className="row space">
             <strong>{o.id}</strong>
-            <select value={o.status} onChange={(e) => setOrderStatus(o.id, e.target.value)} aria-label={`Status for ${o.id}`}>
+            <select value={o.status} onChange={(e) => setOrderStatus(o, e.target.value)} aria-label={`Status for ${o.id}`}>
               {['Placed', 'Packed', 'Shipped', 'Delivered', 'Cancelled'].map((s) => <option key={s}>{s}</option>)}
             </select>
           </div>
@@ -683,9 +837,22 @@ function AdminPanel({ db, updateDb, showToast }) {
 
       {tab === 'service' && (
         <ServiceDesk user={{ id: 'admin', name: 'Admin', email: 'admin@demo.in' }}
-          db={db} updateDb={updateDb} showToast={showToast} admin />
+          db={db} onBook={onBook} onSetStatus={onSetServiceStatus} showToast={showToast} admin />
       )}
-      <p className="muted small">Live sync: orders/bookings created in customer or dealer view (even in another tab) appear here without refresh via the shared store; with Firebase configured this maps to Firestore onSnapshot.</p>
+      {cloudMode && (
+        <p>
+          <button disabled={seeding} onClick={async () => {
+            setSeeding(true);
+            try {
+              const n = await cloudSeedProducts(PRODUCTS);
+              showToast(`Seeded ${n} products into Firestore products collection`);
+            } catch (err) { showToast(err.message || 'Seeding failed'); } finally { setSeeding(false); }
+          }}>{seeding ? 'Seeding…' : 'Seed catalog to Firestore (products collection)'}</button>
+        </p>
+      )}
+      <p className="muted small">{cloudMode
+        ? 'Live sync: orders/bookings created by customers or dealers appear here without refresh via Firestore onSnapshot, with the same document ID in the Firestore console.'
+        : 'Live sync: orders/bookings created in customer or dealer view (even in another tab) appear here without refresh via the shared store; with Firebase configured this maps to Firestore onSnapshot.'}</p>
     </section>
   );
 }

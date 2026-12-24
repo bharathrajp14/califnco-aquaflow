@@ -6,11 +6,11 @@
  * order placed in the customer view appears in the admin view without refresh
  * — the same live-sync behaviour Firestore's onSnapshot gives in production.
  *
- * PRODUCTION: set the VITE_FIREBASE_* env vars (see .env.example + README) and
- * swap the read/write functions below for Firestore collections
- * (users / orders / serviceBookings / dealerApplications / notifications)
- * using the adapter in services/firebase.js and rules in /firebase/firestore.rules.
- * The UI only talks to this module, so no component changes are needed.
+ * LIVE MODE: when VITE_FIREBASE_* env vars are set, services/cloud.js takes
+ * over with Firebase Auth + Firestore onSnapshot (users / orders /
+ * serviceBookings / dealerApplications / notifications / products) under
+ * the rules in /firebase/firestore.rules. This module then only supplies
+ * the demo-account profiles used to seed first-login user docs.
  */
 
 const KEY = 'aquaflow-db-v1';

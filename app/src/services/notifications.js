@@ -13,11 +13,14 @@
  */
 import { newId } from './store.js';
 
-export function notify(db, { to, title, body }) {
+export function makeNotifications({ to, title, body }) {
   const channels = ['Push (FCM simulated)', 'Email (EmailJS simulated)', 'SMS (TextBee simulated)'];
-  const entries = channels.map((channel) => ({
+  return channels.map((channel) => ({
     id: newId('ntf'), channel, to, title, body,
     createdAt: new Date().toISOString(), read: false,
   }));
-  return { ...db, notifications: [...entries, ...db.notifications] };
+}
+
+export function notify(db, event) {
+  return { ...db, notifications: [...makeNotifications(event), ...db.notifications] };
 }
