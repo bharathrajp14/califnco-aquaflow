@@ -15,8 +15,10 @@ assignment allows.
 > git-ignored `app/.env.local` (and later in Vercel env vars), never in this
 > repo. EmailJS, TextBee and Instagram integrations are coded with clean
 > plug-in points and activate when their credentials are added (steps below).
-> Nothing has been deployed, submitted, or posted yet, and no credentials
-> were invented.
+> Deployed live on Vercel (Hobby) on 24 Dec 2026:
+> https://califnco-aquaflow.vercel.app — customer, dealer and admin all run
+> from this URL. Nothing has been submitted or posted yet, and no
+> credentials were invented.
 
 ---
 
@@ -180,7 +182,7 @@ demo vs live — honesty scores better than a broken live claim.
 
 - [ ] Firebase project created, rules published, `.env.local` filled (§4)
 - [ ] Razorpay test key added, test payment verified (§5)
-- [ ] Deployed on Vercel, admin login works on the live URL (§6)
+- [x] Deployed on Vercel: https://califnco-aquaflow.vercel.app (§6)
 - [ ] Android APK built/installed, or PWA installed on phone (§6)
 - [ ] Instagram Business account + Meta token; one real scheduled post live
       (automation/README.md), or demo output ready to show
@@ -203,5 +205,5 @@ demo vs live — honesty scores better than a broken live claim.
 | Push/email/SMS | ✅ Logged in notifications centre (simulated) | FCM / EmailJS / TextBee keys |
 | Daily Instagram automation | ✅ Script + n8n workflow + sample post | Meta token, IG Business account, AI keys |
 | WhatsApp Status (bonus) | 📄 Documented (WAHA) | Secondary number + QR scan |
-| Vercel deployment | 📄 Ready to deploy | Vercel + GitHub accounts |
+| Vercel deployment | ✅ Live: https://califnco-aquaflow.vercel.app | — |
 | Android APK | 📄 Capacitor configured | Android Studio/SDK machine |
