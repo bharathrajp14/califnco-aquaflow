@@ -35,6 +35,7 @@ jobs:
       - name: Add Android platform and sync
         working-directory: app
         run: |
+          rm -rf android
           npx cap add android
           npx cap sync android
       - name: Build debug APK
