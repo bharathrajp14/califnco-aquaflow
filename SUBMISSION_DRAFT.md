@@ -50,10 +50,10 @@ generated in automation/output. Built with AI coding assistance as allowed.
 6. Speak Tamil fluently? Yes
 7. Mobile Framework: Capacitor (React + Vite PWA wrapped with Capacitor)
 8. GitHub: https://github.com/bharathrajp14/califnco-aquaflow
-9. Android APK Drive link: <REQUIRED — build APK via Android Studio, upload Drive anyone-link>
-10. App Screen Recording: <REQUIRED — record per README §7, upload>
+9. Android APK Drive link: https://drive.google.com/file/d/1XGnBtvRhVJq1plIwwciW5uXNy6u96Sex/view?usp=sharing
+10. App Screen Recording: https://drive.google.com/file/d/1eyOMplij-gjmJybypC8RawPkU7iWQoKt/view?usp=sharing
 11. Admin Panel URL: https://califnco-aquaflow.vercel.app
-12. AI Automation Recording: <REQUIRED — record n8n workflow + sample post generation; live Instagram publish pending Meta token, state honestly in notes>
+12. AI Automation Recording: https://drive.google.com/file/d/1wiVT8V-a1U-N7YkmBvbHxwcZobAVLmAs/view?usp=sharing
 13. WhatsApp Status Bonus: (optional, skip or WAHA video)
 14. Alternative Tools: React+Vite PWA + Capacitor instead of Flutter (faster single codebase for customer/dealer/admin + web admin on Vercel); OpenStreetMap instead of Google Maps (free, no key); ImgBB/local SVG fallback for images (Firebase Storage not free).
 15. Approach & Notes: Single React codebase serves Customer/Dealer/Admin with role-based Firebase Auth + Firestore live sync (onSnapshot, same order ID everywhere), Razorpay test checkout, Vercel deployment; demo-mode fallback keeps repo runnable without keys. Trade-off: email/SMS simulated and Instagram publish pending Meta token; workflow + sample post included honestly.
